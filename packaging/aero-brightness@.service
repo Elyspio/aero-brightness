@@ -1,0 +1,24 @@
+[Unit]
+Description=Gigabyte AERO screen brightness keys on hidraw%i
+BindsTo=dev-hidraw%i.device
+After=dev-hidraw%i.device
+
+[Service]
+Type=exec
+ExecStart=/usr/libexec/aero-brightness /dev/hidraw%i
+Restart=on-failure
+RestartSec=3
+DevicePolicy=closed
+DeviceAllow=/dev/hidraw%i r
+DeviceAllow=/dev/uinput rw
+PrivateNetwork=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_SETUID CAP_SETGID
+RestrictAddressFamilies=none
+SystemCallFilter=@system-service
+MemoryDenyWriteExecute=yes
