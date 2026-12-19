@@ -24,6 +24,14 @@ int main(void)
             }
         }
     }
+    // The two middle bytes are opaque. Only the ID and key byte select a key.
+    report[0] = 4;
+    report[3] = 0x7d;
+    for (int value = 0; value <= 255; ++value) {
+        report[1] = value;
+        report[2] = 255 - value;
+        if (brightness_key(report, 4) != KEY_BRIGHTNESSDOWN) return 1;
+    }
     puts("Passed all report IDs, key codes and lengths.");
     return 0;
 }

@@ -23,14 +23,17 @@ For a release, download the binary RPM for your Fedora version and architecture.
 Use the following command from the download directory for Fedora 45.
 
 ```sh
-sudo dnf install ./aero-brightness-1.0.0-1.fc45.x86_64.rpm
+sudo dnf install ./aero-brightness-1.0.1-1.fc45.x86_64.rpm
 systemctl status 'aero-brightness@*.service'
 ```
 
-The local build is unsigned. Build from the source below if you prefer.
+The RPM is unsigned. Build from the source below if you prefer.
 The package asks udev to detect the keyboard at installation. At boot and
 on reconnect, udev starts one systemd instance per matching interface.
 There is no fixed hidraw number and no need to enable the template manually.
+To upgrade an existing RPM installation, use the same DNF command. Upgrades
+restart running instances and leave stopped ones alone. If a previous
+version stopped after a device change, reconnect the keyboard or reboot.
 
 ### Migrating from the original manual installation
 
@@ -48,6 +51,7 @@ sudo mv /etc/systemd/system/aero-brightness@.service "$backup/" &&
 sudo mv /etc/udev/rules.d/95-aero-brightness.rules "$backup/" &&
 sudo systemctl daemon-reload &&
 sudo udevadm control --reload &&
+sudo udevadm trigger --subsystem-match=hidraw --property-match=ID_MODEL_ID=7a3b --action=change --settle &&
 sudo systemctl try-restart 'aero-brightness@*.service'
 ```
 
@@ -65,14 +69,20 @@ sudo dnf install gcc make kernel-headers rpm-build systemd-rpm-macros
 make check
 make rpm
 (cd dist && sha256sum -c SHA256SUMS)
-sudo dnf install ./dist/aero-brightness-1.0.0-*.$(uname -m).rpm
+sudo dnf install ./dist/aero-brightness-1.0.1-*.$(uname -m).rpm
 ```
 
 The build runs as a regular user. The tests cover all 65,536 combinations
-of report ID and key code and reject invalid packet lengths. They need no
-keyboard access. The `dist/` directory contains the binary RPM, source RPM,
-source archive and checksums. Use `make clean` before changing Fedora
-targets. To rebuild just the source RPM, use `rpmbuild --rebuild FILE.src.rpm`
+of report ID and key code, invalid lengths, HID validation, simulated
+reads and writes, and the input event sequence. They need no raw keyboard
+access. When available, udevadm verifies the rule and simulates add and
+change events for the matching keyboard. Run
+`sh tests/lifecycle.sh dist/*.x86_64.rpm` to check the packaged scripts
+with simulated devices and services.
+
+The `dist/` directory contains the binary RPM, source RPM,
+source archive and checksums. Each build replaces the previous release files.
+To rebuild the source RPM, use `rpmbuild --rebuild FILE.src.rpm`
 with the same dependencies.
 
 ## How it works
@@ -81,8 +91,11 @@ with the same dependencies.
    `hid-generic` driver. It asks systemd to start `aero-brightness@N.service`
    for the corresponding `/dev/hidrawN`.
 2. The service opens that device read-only and opens `/dev/uinput`.
-   It drops supplementary groups and switches to UID/GID 65534 before
-   reading reports. The unit restricts device access and networking.
+   It drops supplementary groups and switches to the dedicated
+   `aero-brightness` system account before reading reports. The RPM
+   installs a sysusers entry and requests `uinput` at boot. The unit
+   restricts device access and networking. It allows five starts per minute
+   and skips retries for invalid configuration or a mismatched device.
 3. For a four-byte report with ID `0x04`, the last byte `0x7d` produces
    `KEY_BRIGHTNESSDOWN` and `0x7e` produces `KEY_BRIGHTNESSUP`.
    Other reports are ignored. The service logs errors only.
@@ -101,7 +114,12 @@ grep -A 6 'AERO screen brightness keys' /proc/bus/input/devices
 ```
 
 If a key changes brightness twice, check for another hotkey translator or
-native driver. To uninstall, run `sudo dnf remove aero-brightness`.
+native driver. If the start limit is reached, correct the error from the
+journal, then run `sudo systemctl reset-failed 'aero-brightness@*.service'`
+and reconnect the device or reboot.
+
+To uninstall, run `sudo dnf remove aero-brightness`. The dedicated system
+account is retained to prevent UID reuse.
 
 ## License
 

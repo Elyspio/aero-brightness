@@ -11,21 +11,47 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    container: fedora:latest
+    container: fedora:45
+    env:
+      LC_ALL: C.UTF-8
     steps:
-      - name: Install build tools
-        run: dnf install -y git gcc make kernel-headers rpm-build systemd-rpm-macros tar gzip gawk
+      - name: Install build and test tools
+        run: |
+          dnf install -y git gcc make kernel-headers rpm-build systemd-rpm-macros \
+            systemd systemd-udev tar gzip gawk shadow-utils util-linux glibc-langpack-en rpmlint ShellCheck
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Build and verify
+      - name: Build as an unprivileged user and rebuild from the source RPM
         run: |
-          make rpm
-          cd dist
-          sha256sum -c SHA256SUMS
-          rpm -K --nosignature ./*.rpm
+          useradd -m builder
+          mkdir /home/builder/project
+          cp -R Makefile README.md LICENSE aero-brightness.spec src packaging tests /home/builder/project/
+          chown -R builder:builder /home/builder/project
+          runuser -u builder -- sh -ec '
+            cd /home/builder/project
+            make rpm
+            sh tests/lifecycle.sh dist/*.x86_64.rpm
+            rpmbuild --define "_topdir $PWD/build/rebuilt" --rebuild dist/*.src.rpm
+          '
+          cp -R /home/builder/project/dist .
+      - name: Check package contents and lifecycle in the disposable container
+        run: |
+          shellcheck tests/*.sh
+          (cd dist && sha256sum -c SHA256SUMS && rpm -K --nosignature ./*.rpm)
+          rpmlint dist/*.rpm
+          rpm -i --nosignature dist/*.x86_64.rpm
+          getent passwd aero-brightness
+          systemd-analyze verify aero-brightness@2.service
+          udevadm verify /usr/lib/udev/rules.d/95-aero-brightness.rules
+          rpm --reinstall --nosignature dist/*.x86_64.rpm
+          rpm -V aero-brightness
+          rpm -e aero-brightness
+          test ! -e /usr/libexec/aero-brightness
+          test ! -e /usr/lib/systemd/system/aero-brightness@.service
+          test ! -e /usr/lib/udev/rules.d/95-aero-brightness.rules
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: aero-brightness-fedora
+          name: aero-brightness-fedora-45
           path: dist/
           if-no-files-found: error

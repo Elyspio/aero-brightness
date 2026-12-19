@@ -1,39 +1,21 @@
 # Publishing a release
 
-The Git repository contains the build inputs. Keep the binary packages in
-GitHub Releases so that people can download them without cloning the project.
+1. Update the spec version, release, changelog and README. Commit the changes.
+2. Run `make check` and `make rpm` on Fedora 45. Test an upgrade from the
+   previous release, a stopped service, hardware keys, a device change,
+   reconnect and removal. Check for a single virtual input device.
+3. Push the commit to GitHub and check the Fedora RPM workflow. Tag the
+   same commit (for example, `git tag -s v1.0.1 -m 'Release v1.0.1'` with
+   a configured signing key). Push the tag after the checks pass.
+4. Run `make release` from a clean checkout of the tag. This verifies
+   the version and commit and rebuilds the files under `dist/`. Run
+   `(cd dist && sha256sum -c SHA256SUMS && rpm -K --nosignature ./*.rpm)`.
+   Checksums detect corruption. They do not authenticate the publisher.
+5. Draft the GitHub release for that tag. Attach the RPM, source RPM,
+   source archive and SHA256SUMS from the same build. Include the Fedora
+   version, architecture, tested USB ID and signing status. Verify the
+   uploaded digests, publish, then download and compare the public assets.
 
-## First push
-
-Create an empty repository named `elyspio/aero-brightness` on GitHub.
-Do not initialize it with a README or license. In the local repository,
-check that `origin` points to your repository before pushing.
-
-```sh
-git remote -v
-git push -u origin main
-git push origin v1.0.0
-```
-
-## Release files
-
-1. Check out the tag you intend to publish. Run `make clean && make rpm`
-   on the target Fedora release. This replaces the local build outputs.
-2. Run `(cd dist && sha256sum -c SHA256SUMS && rpm -K --nosignature ./*.rpm)`.
-   The checks detect corruption. They do not authenticate the publisher.
-3. Test the binary RPM on a matching laptop, including both brightness
-   keys and a keyboard reconnect. Check that only one virtual input device
-   is present.
-4. In GitHub Releases, create a draft from the same tag and attach all
-   four files in `dist/`. Identify the Fedora version, architecture, tested
-   USB ID and signing status in the release notes. Publish when ready.
-
-Alternatively, use the complete artifact from the GitHub Actions run for the
-tag. The workflow builds on the latest stable Fedora image, so check the
-Fedora version in the RPM filename. Keep each checksum file with the exact
-binaries it was built with. The workflow itself has read-only permissions
-and does not publish a release.
-
-For the next version, update `Version`, reset `Release` to 1 and add a
-changelog entry in `aero-brightness.spec`. Update the examples in the README,
-commit the changes, then create a matching Git tag.
+The workflow builds as an unprivileged user in a Fedora 45 container. It
+has read-only repository permissions and uploads a CI artifact. Publishing
+is a separate step. Keep release packages out of Git.
